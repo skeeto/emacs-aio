@@ -236,7 +236,40 @@ configurable download queue for `url-retrieve`:
                        (kill-buffer)))))))))
 ```
 
+## Debugging
+
+Edebug cannot step through the body of an async function. Generators
+rewrite the body in a way that Edebug [does not support][edebug-bug],
+so `aio-defun` and `aio-lambda` tell Edebug to skip it. Instrumenting
+an async function gives no error, but Edebug never stops in it.
+
+Instead, move the logic into regular functions and instrument those.
+Edebug steps through them as usual, even when they are called from an
+async function:
+
+```el
+(defun parse (x)  ; use C-u C-M-x here
+  (let ((y (* x 2)))
+    (+ y 1)))
+
+(aio-defun fetch-and-parse (x)
+  (parse (aio-await (aio-sleep 1 x))))
+```
+
+To step through the async function itself, temporarily replace
+`aio-defun` with `defun` and `aio-await` with `aio-wait-for`. It then
+blocks while it waits, so bugs that depend on timing may not show up.
+
+To pause at one point of an async function, call `debug` with the
+variables to inspect, such as `(debug nil x y)`. Local variables have
+generated names in the backtrace.
+
+Errors are captured by the promise, so `debug-on-error` alone does not
+stop where they are signaled. Set `debug-on-signal` to non-nil as well,
+but only briefly, since it also stops on errors that are handled.
+
 
 [asyncio]: https://docs.python.org/3/library/asyncio.html
+[edebug-bug]: https://debbugs.gnu.org/cgi/bugreport.cgi?bug=40434
 [melpa]: https://melpa.org/#/aio
 [post]: https://nullprogram.com/blog/2019/03/10/
