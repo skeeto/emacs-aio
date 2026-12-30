@@ -56,7 +56,7 @@ If TIMEOUT seconds passes without completion, signal an
       (aio-select-add select sleep)
       (aio-select-add select timeout)
       (let ((winner (aio-await (aio-select select))))
-        (should (equal '(:error aio-timeout . 0.5)
+        (should (equal '(:error aio-timeout 0.5)
                        (aio-await (aio-catch winner))))))
     (let ((sleep (aio-sleep 0.1 t))
           (timeout (aio-timeout 0.5))
@@ -279,6 +279,13 @@ If TIMEOUT seconds passes without completion, signal an
     (should (equal form (aio--rewrite form nil))))
   (should-not (eq 'save-excursion
                   (car (aio--rewrite '(save-excursion (iter-yield x)) nil)))))
+
+(ert-deftest timeout-error ()
+  "Test that `aio-timeout' signals a well-formed error."
+  (let ((err (should-error (aio-wait-for (aio-timeout 0.1))
+                           :type 'aio-timeout)))
+    (should (equal '(aio-timeout 0.1) err))
+    (should (equal "Timeout was reached: 0.1" (error-message-string err)))))
 
 (ert-deftest sem ()
   (aio-with-test 5
