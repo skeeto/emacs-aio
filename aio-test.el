@@ -302,6 +302,32 @@ If TIMEOUT seconds passes without completion, signal an
       (should (equal (number-sequence 0 63)
                      (nreverse output))))))
 
+(ert-deftest all ()
+  "Test that `aio-all' returns a promise, even outside async functions."
+  (let* ((done ())
+         (finish (aio-lambda (seconds)
+                   (aio-await (aio-sleep seconds))
+                   (push seconds done)))
+         (all (aio-all (list (funcall finish 0.2) (funcall finish 0.1)))))
+    (should (aio-promise-p all))
+    (should-not done)
+    (should-not (aio-wait-for all))
+    (should (equal '(0.2 0.1) done))))
+
+(ert-deftest all-select ()
+  "Test that the promise from `aio-all' can be passed to `aio-select'."
+  (aio-with-test 5
+    (let* ((all (aio-all (list (aio-sleep 0.1) (aio-sleep 0.2))))
+           (select (aio-make-select (list all (aio-timeout 3)))))
+      (should (eq all (aio-await (aio-select select)))))))
+
+(ert-deftest all-error ()
+  "Test that `aio-all' propagates errors through its promise."
+  (let* ((failed (aio-promise))
+         (all (aio-all (list (aio-sleep 0.1) failed))))
+    (aio-resolve failed (lambda () (signal 'arith-error nil)))
+    (should-error (aio-wait-for all) :type 'arith-error)))
+
 (aio-defun aio-test-fun (foo &optional bar)
   "Reticulate the splines."
   (declare (obsolete nil nil))

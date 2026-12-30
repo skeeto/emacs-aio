@@ -327,11 +327,30 @@ a chain of promise-yielding promises."
 
 ;; Useful promise-returning functions:
 
-(defmacro aio-all (promises)
-  "Return a promise that resolves when all PROMISES are resolved."
-  `(let ((promises ,promises))
-      (while promises
-        (aio-await (pop promises)))))
+(defun aio-all (promises)
+  "Return a promise that resolves when all PROMISES are resolved.
+
+The promise resolves to nil, or signals the error of the first of
+PROMISES, in list order, that signals one."
+  (let ((all (aio-promise)))
+    (cl-labels ((next (remaining)
+                  (if remaining
+                      (aio-listen (car remaining)
+                                  (lambda (value)
+                                    (condition-case error
+                                        (progn
+                                          (funcall value)
+                                          (next (cdr remaining)))
+                                      (error
+                                       (aio-resolve
+                                        all
+                                        (lambda ()
+                                          (signal (car error)
+                                                  (cdr error))))))))
+                    (aio-resolve all (lambda () nil)))))
+      ;; Like `aio-await', don't wait on anything that isn't a promise.
+      (next (cl-remove-if-not #'aio-promise-p promises)))
+    all))
 
 (defun aio-catch (promise)
   "Return a new promise that wraps PROMISE but will never signal.
