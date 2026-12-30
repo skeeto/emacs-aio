@@ -75,6 +75,49 @@ function, create a new promise object with `aio-promise`, then
 `aio-resolve` that promise in the callback. The helper function,
 `aio-make-callback`, makes this easy.
 
+For a callback that is invoked once, use `:once`. The promise resolves
+to the list of arguments that the callback received. For example, this
+runs a program and returns its output:
+
+```el
+(aio-defun call-process-async (program &rest args)
+  (let* ((buffer (generate-new-buffer " *call-process-async*"))
+         (process (apply #'start-file-process program buffer program args))
+         (callback (aio-make-callback :once t)))
+    (setf (process-sentinel process) (car callback))
+    (aio-await (cdr callback))
+    (with-current-buffer buffer
+      (prog1 (buffer-string)
+        (kill-buffer)))))
+
+(aio-wait-for (call-process-async "echo" "hello"))
+;; => "hello\n"
+```
+
+An async function already returns a promise for its return value, so
+return the value itself, as above, and not another promise. Otherwise
+callers would have to `aio-await` twice.
+
+For a callback that is invoked repeatedly, `aio-chain` waits for the
+next invocation and returns its list of arguments. This handles the
+output of a program as it arrives:
+
+```el
+(aio-defun print-output (program &rest args)
+  (let ((callback (aio-make-callback))
+        (output nil))
+    (make-process :name program
+                  :command (cons program args)
+                  :filter (car callback)
+                  ;; Use nil to mark the end of the output.
+                  :sentinel (lambda (process _event)
+                              (funcall (car callback) process nil)))
+    (while (setq output (nth 1 (aio-chain (cdr callback))))
+      (message "Received: %s" output))))
+
+(print-output "sh" "-c" "echo one; sleep 1; echo two")
+```
+
 ## Utility macros and functions
 
 ```el
@@ -117,7 +160,7 @@ defined by this package.
 ;; Wraps `url-retrieve' in a promise.
 
 (aio-all promises)
-;; Return a promise that resolves when all PROMISES are resolved."
+;; Return a promise that resolves when all PROMISES are resolved.
 ```
 
 ## Select API
